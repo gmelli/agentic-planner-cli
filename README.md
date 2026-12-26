@@ -29,7 +29,7 @@ A demonstration of **AI-driven goal decomposition** using local language models.
 
 1. **Clone the repository**:
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/gmelli/agentic-planner-cli
    cd agentic-planner-cli
    ```
 
@@ -184,10 +184,11 @@ The current architecture supports these tool categories:
 
 1. Install dependencies:
    ```bash
-   pip install -r requirements.txt
+   python3 -m venv .venv && source .venv/bin/activate
+   pip install -r requirements.txt pytest
    ```
 
-2. Run tests:
+2. Run tests (the integration tests need Docker and the internet):
    ```bash
    python -m pytest tests/ -v
    ```
@@ -289,7 +290,7 @@ This implementation draws from research in agentic AI systems and command-line i
 
 ## License
 
-Apache 2.0
+MIT
 
 ## Educational Purpose
 
