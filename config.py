@@ -1,21 +1,17 @@
 """Configuration constants for the Agentic Planner CLI."""
 
-# Model Configuration - Use same models with different resource profiles
-# Both profiles use flan-t5-small (80M) + distilbart-cnn (306M) = 386M total
+# Model Configuration
+# Both profiles use flan-t5-small (77M) + distilbart-cnn (306M) = 383M parameters
 PLANNING_MODEL = "google/flan-t5-small"
 SUMMARIZATION_MODEL = "sshleifer/distilbart-cnn-12-6"
 
-# Profile differences are in inference configuration, not model choice
+# The two profile names change nothing in how the models run
 MODEL_PROFILES = {
     "lite": {
-        "description": "Lower memory usage, faster inference",
-        "ram_usage": "~1.2GB",
-        "disk_usage": "~450MB"
+        "description": "Same models and settings as full"
     },
     "full": {
-        "description": "Standard configuration",
-        "ram_usage": "~1.5GB", 
-        "disk_usage": "~550MB"
+        "description": "Same models and settings as lite"
     }
 }
 

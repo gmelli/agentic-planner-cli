@@ -3,7 +3,7 @@
 ## 1. Planning Model Selection
 
 ### Current: Flan-T5-Small (Instruction-Tuned) ✅ IMPLEMENTED  
-- **Pros**: Instruction-tuned, better reasoning, consistent planning, compact at 80M parameters
+- **Pros**: Instruction-tuned, better reasoning, consistent planning, compact at 77M parameters
 - **Cons**: Requires more sophisticated prompt engineering than raw generation models
 
 ### Previous: DistilGPT-2 (Text Generation)

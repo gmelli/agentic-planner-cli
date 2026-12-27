@@ -1,29 +1,29 @@
 # Agentic Planner CLI
 
-A demonstration of **AI-driven goal decomposition** using local language models. Shows how AI can autonomously break down natural language goals into executable action sequences, then orchestrate tools to achieve them - all without external API dependencies.
+A demonstration of **AI-driven goal decomposition** using local language models. Shows how AI can autonomously break down natural language goals into executable action sequences, then orchestrate tools to achieve them - with no external AI API (the web search goes to DuckDuckGo).
 
 ## What This Demonstrates
 
 - **Agentic Planning**: AI autonomously decides what steps to take and which tools to use
 - **Goal Decomposition**: Converts "explain quantum computing to me" → search + summarize actions  
-- **Local AI Pipeline**: Complete workflow runs on local hardware (Flan-T5 + DistilBART)
+- **Local AI Pipeline**: Both models run on local hardware (Flan-T5 + DistilBART)
 - **Transparent Reasoning**: `--explain` mode shows how AI breaks down goals into steps
 - **Tool Orchestration**: AI coordinates multiple tools (search → summarization) with context flow
 
 ## Features
 
-- **No External AI APIs**: Everything runs locally in Docker
+- **No External AI APIs**: The models run locally in Docker; the search calls DuckDuckGo
 - **Conversational Input**: Natural language goals like "help me understand machine learning"  
 - **Professional Output**: Clean formatting suitable for technical demonstrations
-- **Multiple Modes**: Basic, verbose, explain, and resource-optimized profiles
+- **Multiple Modes**: Basic, verbose, and explain
 
 ## Quick Start
 
 ### Prerequisites
 
 - Docker installed on your system
-- **Minimum 2GB RAM** (4GB recommended)
-- **1GB free disk space** for model weights and container
+- **Memory**: not measured; if a run stops for lack of it, give Docker 4GB
+- **Disk**: the two models alone are about 1.5 GB to download; the image with the Python packages is larger (not measured)
 
 ### Build and Run
 
@@ -56,8 +56,8 @@ docker run --rm agentic-planner-cli "what should I know about blockchain"
 # Show AI reasoning with explain mode
 docker run --rm agentic-planner-cli "teach me about neural networks" --explain
 
-# Use lite model profile for lower resource usage
-docker run --rm agentic-planner-cli "give me an overview of artificial intelligence" --model-profile lite
+# Name a model profile (both run the same models; --verbose prints the name)
+docker run --rm agentic-planner-cli "give me an overview of artificial intelligence" --model-profile lite --verbose
 
 # Verbose output shows all execution details
 docker run --rm agentic-planner-cli "summarize edge computing for beginners" --verbose
@@ -77,16 +77,17 @@ This script runs each example with:
 - Pause between demonstrations  
 - Explanations of what each sample showcases
 - Professional output formatting
+- A count of the samples that failed, and a non-zero exit code if any did
 
 ## Command Line Options
 
 - `goal`: The goal you want to achieve (required)
 - `--max-steps N`: Maximum number of steps to execute (default: 10)
 - `--verbose, -v`: Enable verbose output showing planning and execution details
-- `--explain`: Show how the AI decomposes the goal (includes --verbose)
-- `--model-profile {lite|full}`: Choose resource profile (default: full)
-  - **lite**: ~1.2GB RAM, ~450MB disk (optimized inference)
-  - **full**: ~1.5GB RAM, ~550MB disk (standard configuration)
+- `--explain`: Show how the AI decomposes the goal, and the timing (it does not turn on `--verbose`)
+- `--model-profile {lite|full}`: A profile name (default: full). Both run the same models with the same settings; the choice changes only a line that `--verbose` prints
+
+The exit code is 0 when no step failed (a search that finds nothing is not a failure); 1 when a search or a summary failed, the goal or a `--max-steps` below 1 was refused, or the program could not run; 2 when the command line could not be read.
 
 ## Available Tools
 
@@ -116,26 +117,38 @@ Improvements: Goal-specific queries, structured step format, reliable parsing
 
 ### Execution Example
 
-```bash
+The lines the program prints for this command when planning works and the plan is a search and then a summary. What is in `<...>`, the clock times and the durations differ from run to run, and the libraries may print warnings above them.
+
+```
 $ docker run --rm agentic-planner-cli "explain quantum computing to me" --explain
 
-[PLANNER] Loading Flan-T5-Small (80M parameters)
-[INFERENCE] Generating plan for goal: explain quantum computing to me
-[PLAN] Step 1: search_web(quantum computing)
-[PLAN] Step 2: summarize_text(search results)
+[REASONING] AI Planning Process:
+[GOAL] Original goal: 'explain quantum computing to me'
+[EXTRACT] Search terms: 'quantum computing'
+[GENERATE] Flan-T5 output: '<the planning model's text>'
+[PARSE] Converted to executable steps
+[<time>] [agentic_planner] [INFO] Step 1: search_web executed in <n>ms, output: <n> chars
+[<time>] [agentic_planner] [INFO] Step 2: summarize_text executed in <n>ms, output: <n> chars
 
-[EXECUTOR] Executing Step 1: search_web
-[SEARCH] Querying DuckDuckGo API
-[QUERY] 'quantum computing'
-[DATA] Found abstract: 1075 chars
-[COMPLETE] Search finished: 3 sections, 1075 chars
+[PERFORMANCE] Execution Breakdown:
+   Planning: <n>ms (<n>%)
+   Execution: <n>ms (<n>%)
+   Total: <n>ms
 
-[EXECUTOR] Executing Step 2: summarize_text
-[SUMMARIZE] Processing text with DistilBART
-[OUTPUT] Summary generated: 284 characters
+============================================================
+GOAL: explain quantum computing to me
+============================================================
+Step 1 result:
+<what the search returned: "Abstract: ..." and the like, or "No detailed results found for ...">
 
-[RESULT] A quantum computer exploits superposed and entangled states and the outcomes of quantum measurements as features of its computation. Ordinary computers operate using deterministic rules. A large-scale quantum computer could break widely used encryption schemes.
+Step 2 result:
+<the summary>
+============================================================
+AGENTIC PLANNING COMPLETE
+============================================================
 ```
+
+If a search or a summary fails, the last lines are `AGENTIC PLANNING FAILED` with the failed steps instead.
 
 ## Extending the CLI
 
@@ -168,7 +181,7 @@ if 'my_new_tool' in line.lower():
 
 - **Input**: Single string argument
 - **Output**: String result (for chaining between steps)
-- **Error handling**: Return error messages as strings, don't raise exceptions
+- **Error handling**: Don't raise exceptions; return the message as `ToolError("...")`, a string that marks the step as failed
 - **Context**: Access previous results via `self.context` in executor
 
 ### Available Tool Slots
@@ -215,7 +228,7 @@ python -m pytest tests/ -v
 
 #### Testing Strategy
 
-**Unit Tests** (`test_planner.py`, `test_tools.py`, `test_main.py`):
+**Unit Tests** (`test_planner.py`, `test_tools.py`, `test_main.py`, `test_failures.py`):
 - **Model Mocking**: Mock `transformers.pipeline` to avoid model downloads during CI
 - **Network Mocking**: Mock `requests.get` for predictable API responses
 - **Coverage**: Test success/failure scenarios for all components
@@ -246,26 +259,26 @@ def test_api_quantum_computing_response(self):
 ## Resource Requirements
 
 ### System Requirements
-- **RAM**: 2GB minimum, 4GB recommended
+- **RAM**: not measured; give Docker 4GB if a run stops for lack of memory
 - **CPU**: Any modern x86_64 or ARM64 processor
-- **Disk**: 1GB free space (500MB for models + 500MB for container)
+- **Disk**: about 1.5 GB of model downloads, plus the Python packages and the image (not measured)
 - **Network**: Internet connection for initial model download and web search
 
 ### Model Details
-- **Flan-T5-Small**: 80M parameters, ~300MB download (planning)
-- **DistilBART-CNN**: 306M parameters, ~250MB download (summarization)  
-- **Total**: 386M parameters, ~550MB disk usage
+Parameter counts and file sizes are from the models' public file lists.
+- **Flan-T5-Small**: 77M parameters, 308 MB download (planning)
+- **DistilBART-CNN**: 306M parameters, 1.2 GB download (summarization)  
+- **Total**: 383M parameters, about 1.5 GB of model files
 
 ### Performance Expectations
 - **First run**: 2-4 minutes (model downloads)
 - **Subsequent runs**: 10-30 seconds per query
-- **Memory usage**: ~1.5GB during execution
-- **CPU**: Optimized for CPU inference (no GPU required)
+- **CPU**: Runs on the CPU (no GPU required)
 
 ## Troubleshooting
 
 - **Model fails to load**: Check internet connection. Models download automatically on first run.
-- **Docker build fails**: Ensure sufficient disk space (1GB minimum).
+- **Docker build fails**: Ensure sufficient disk space (the model files alone are about 1.5 GB).
 - **Out of memory**: Increase Docker memory allocation to 4GB.
 - **Search returns no results**: DuckDuckGo API may be rate-limited. Try simpler queries or wait a few minutes.
 
@@ -299,7 +312,7 @@ This tool demonstrates **agentic AI concepts** for learning and experimentation:
 **What it teaches:**
 - How AI can plan and execute multi-step tasks autonomously
 - The difference between simple Q&A and agentic behavior  
-- Local AI deployment without cloud dependencies
+- Local AI deployment, with no cloud AI service
 - Transparent AI reasoning and decision-making processes
 
 **What it's NOT:**

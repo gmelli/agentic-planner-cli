@@ -35,7 +35,7 @@ class Planner:
         
         if self.verbose:
             print("[PLANNER] Initializing Flan-T5-Small for goal decomposition")
-            print("[MODEL] Flan-T5-Small (220M parameters, instruction-tuned)")
+            print("[MODEL] Flan-T5-Small (77M parameters, instruction-tuned)")
         
         try:
             self.tokenizer = AutoTokenizer.from_pretrained(config.PLANNING_MODEL)
@@ -107,7 +107,7 @@ Plan:"""
         if self.verbose:
             print(f"\n[PROMPT] Engineering instruction for Flan-T5")
             print(f"[PROMPT] Length: {len(prompt)} characters")
-            print(f"[PARAMS] Max length: 150, temperature: 0.1 (deterministic)")
+            print(f"[PARAMS] Max length: 80, no sampling (deterministic)")
         
         try:
             if self.verbose:

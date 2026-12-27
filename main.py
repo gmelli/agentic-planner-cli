@@ -11,7 +11,7 @@ import sys
 import time
 from typing import Dict, Any, List
 from planner import Planner
-from tools import Tools
+from tools import Tools, ToolError
 from logger import AgenticLogger
 import config
 
@@ -33,6 +33,7 @@ class Executor:
         self.max_steps: int = max_steps
         self.verbose: bool = verbose
         self.context: Dict[str, Any] = {}
+        self.failures: List[str] = []  # one line per step that failed
         self.logger: AgenticLogger = AgenticLogger(verbose=verbose)
         self.tools: Tools
         
@@ -59,7 +60,8 @@ class Executor:
             print(f"[LIMIT] Maximum {self.max_steps} steps allowed")
         
         results = []
-        
+        self.failures.clear()
+
         for i, step in enumerate(steps[:self.max_steps]):
             if self.verbose:
                 print(f"\n{'='*50}")
@@ -68,27 +70,36 @@ class Executor:
             # Execute the tool, substituting context if needed
             argument = step['argument']
             if argument == 'search results' and 'last_search_result' in self.context:
-                if self.verbose:
+                if self.verbose and not isinstance(self.context['last_search_result'], ToolError):
                     print(f"[CONTEXT] Substituting with previous search results ({len(self.context['last_search_result'])} chars)")
                 argument = self.context['last_search_result']
             
-            if self.verbose:
+            # An error message is not handed on as material
+            skipped = isinstance(argument, ToolError)
+            if self.verbose and not skipped:
                 print(f"[EXECUTE] {step['tool']} with input: {len(argument)} chars")
-            
+
             # Execute with timing
             start_time = time.time()
-            result = self.tools.execute_tool(step['tool'], argument)
+            if skipped:
+                result = ToolError("Not run: the search it needs failed")
+            else:
+                result = self.tools.execute_tool(step['tool'], argument)
             duration_ms = (time.time() - start_time) * 1000
-            
+
             # Handle None results
             if result is None:
-                result = f"Tool {step['tool']} returned no result"
-            
+                result = ToolError(f"Tool {step['tool']} returned no result")
+            failed = isinstance(result, ToolError)
+            if failed:
+                self.failures.append(f"step {i+1} ({step['tool']}): {result}")
+
             # Log execution
-            self.logger.log_tool_execution(i+1, step['tool'], argument, len(result), duration_ms)
-            
+            if not skipped:
+                self.logger.log_tool_execution(i+1, step['tool'], argument, len(result), duration_ms)
+
             if self.verbose:
-                print(f"[RESULT] Step {i+1} complete: {len(result)} chars output")
+                print(f"[RESULT] Step {i+1} {'failed' if failed else 'complete'}: {len(result)} chars output")
                 print(f"[PREVIEW] {result[:120]}{'...' if len(result) > 120 else ''}")
             
             results.append(result)
@@ -99,11 +110,11 @@ class Executor:
             # If this was a search, make the result available for summarization
             if step['tool'] == 'search_web':
                 self.context['last_search_result'] = result
-                if self.verbose:
+                if self.verbose and not failed:
                     print(f"[CONTEXT] Search results stored for next step")
         
         if self.verbose:
-            print(f"\n[COMPLETE] All {len(results)} steps executed")
+            print(f"\n[COMPLETE] {len(results)} steps, {len(self.failures)} failed")
             print(f"[SUMMARY] Total output: {sum(len(r) for r in results)} characters")
         
         # Return the final result or concatenated results
@@ -133,8 +144,8 @@ AVOID THESE:
     parser.add_argument("--max-steps", type=int, default=config.DEFAULT_MAX_STEPS, help="Maximum number of steps to execute")
     parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose output")
     parser.add_argument("--explain", action="store_true", help="Show how the AI decomposes the goal")
-    parser.add_argument("--model-profile", choices=["lite", "full"], default="full", 
-                       help="Model profile: lite (~800MB RAM) or full (~1.5GB RAM)")
+    parser.add_argument("--model-profile", choices=["lite", "full"], default="full",
+                       help="Profile name shown by --verbose; both run the same models with the same settings")
     
     args = parser.parse_args()
     
@@ -155,6 +166,10 @@ AVOID THESE:
         print("💡 HELP: Simplify your goal or break it into smaller parts")
         sys.exit(1)
     
+    if args.max_steps < 1:
+        print("❌ ERROR: --max-steps must be at least 1")
+        sys.exit(1)
+
     # Filter potentially problematic characters
     if any(char in goal for char in ['<', '>', '&', '|', ';', '`']):
         print("❌ ERROR: Goal contains invalid characters")
@@ -184,11 +199,10 @@ AVOID THESE:
             print("Architecture: Goal → Plan (Flan-T5-Small) → Execute (Search + Summarize)")
             print("=" * 50)
         
-        # Set model profile for resource reporting
+        # The profile is only reported: both profiles run the same models and settings
         config.MODEL_PROFILE = args.model_profile
         if args.verbose:
-            profile_info = config.MODEL_PROFILES[args.model_profile]
-            print(f"[CONFIG] Using {args.model_profile} profile ({profile_info['ram_usage']} RAM)")
+            print(f"[CONFIG] Using {args.model_profile} profile (same models and settings in both)")
         
         planner = Planner(verbose=args.verbose, explain=args.explain)
         executor = Executor(max_steps=args.max_steps, verbose=args.verbose)
@@ -222,9 +236,16 @@ AVOID THESE:
         print(f"{'='*60}")
         print(result)
         print(f"{'='*60}")
-        print(f"AGENTIC PLANNING COMPLETE")
+        if executor.failures:
+            print(f"AGENTIC PLANNING FAILED: {len(executor.failures)} of {min(len(steps), executor.max_steps)} steps failed")
+            for failure in executor.failures:
+                print(f"  {failure}")
+        else:
+            print(f"AGENTIC PLANNING COMPLETE")
         print(f"{'='*60}\n")
-        
+        if executor.failures:
+            sys.exit(1)
+
     except KeyboardInterrupt:
         print("\nOperation cancelled by user")
         sys.exit(1)
